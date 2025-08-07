@@ -461,17 +461,17 @@ pre-commit install
 make pre-commit
 ```
 
-## 📄 License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
 ## 🆘 Support
 
 For questions and support, please open an issue on GitHub or contact the maintainers.
 
+## 📄 License
+
+This project is licensed under the Apache License, Version 2.0 - see the [LICENSE](LICENSE) file for details.
+
 ## 📊 Status
 
-**Project Status: ✅ PRODUCTION READY**
+**Project Status:**
 
 - ✅ All core functionality implemented
 - ✅ Comprehensive test suite (24/24 tests passing)
