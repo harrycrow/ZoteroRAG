@@ -1,0 +1,23 @@
+[zotero]
+zotero_data_path = "/Users/igorvorona/Zotero/zotero.sqlite"
+pdf_folder = "/Users/igorvorona/Zotero/storage"
+batch_size = 100
+
+[rag]
+chunk_size = 500
+chunk_overlap = 2
+faiss_index_path = "faiss_index"
+embedding_model = "all-MiniLM-L6-v2"
+
+[mongodb]
+uri = "mongodb://localhost:27017"
+db_name = "zoterorag"
+collection_name = "documents"
+
+[ollama]
+host = "http://localhost:11434"
+model = "llama2:7b"
+
+[app]
+log_level = "INFO"
+environment = "development"
