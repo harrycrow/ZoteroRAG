@@ -6,16 +6,24 @@ import logging
 import re
 from datetime import datetime
 
-from sentence_transformers import SentenceTransformer
-
 from zoterorag.db.faiss_index import FAISSIndex
 from zoterorag.db.mongo import MongoClient
 from zoterorag.schemas.configs import RAGConfig
 
 logger = logging.getLogger(__name__)
 
-# Initialize models
-embedder = SentenceTransformer("all-MiniLM-L6-v2")
+_embedder = None
+
+def get_embedder():
+    """Lazily initialize and return the sentence-transformers model."""
+    global _embedder
+    if _embedder is None:
+        from sentence_transformers import SentenceTransformer
+
+        logger.info("Loading sentence-transformers model for scheduler...")
+        _embedder = SentenceTransformer("all-MiniLM-L6-v2")
+        logger.info("Sentence-transformers model loaded")
+    return _embedder
 
 
 def split_text(
@@ -58,7 +66,7 @@ def process_documents_to_faiss(config: RAGConfig, mongo_client: MongoClient) -> 
     """
     Process documents from MongoDB and add them to FAISS index.
     """
-    # Initialize FAISS index
+    # Initialize FAISS index (lazy, won't load model until used)
     faiss_index = FAISSIndex(config)
 
     # Get documents from MongoDB
@@ -82,8 +90,8 @@ def process_documents_to_faiss(config: RAGConfig, mongo_client: MongoClient) -> 
                 logger.warning(f"No chunks generated for document {document.key}")
                 continue
 
-            # Generate embeddings
-            embeddings = embedder.encode(chunks, convert_to_numpy=True).tolist()
+            # Generate embeddings (lazy model load on first use)
+            embeddings = get_embedder().encode(chunks, convert_to_numpy=True).tolist()
 
             # Prepare metadata
             document_keys = [document.key] * len(chunks)

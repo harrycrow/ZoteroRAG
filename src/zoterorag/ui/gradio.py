@@ -9,14 +9,24 @@ from zoterorag.utils.config import load_config
 logger = logging.getLogger(__name__)
 
 
+# Global retriever instance for Gradio
+_retriever = None
+
+def get_retriever():
+    """Get or create the retriever instance for Gradio."""
+    global _retriever
+    if _retriever is None:
+        logger.info("Initializing RAG retriever for Gradio...")
+        configs = load_config("config/config.toml")
+        _retriever = Retriever(configs["rag"])
+        logger.info("RAG retriever for Gradio initialized successfully")
+    return _retriever
+
 def handle_query_sync(user_input: str) -> str:
     """Handle query synchronously for Gradio interface."""
     try:
-        # Load configuration
-        configs = load_config("config/config.toml")
-
-        # Initialize retriever
-        retriever = Retriever(configs["rag"])
+        # Get retriever (will initialize on first use)
+        retriever = get_retriever()
 
         # Get context from retriever
         context = retriever.get_context_for_query(user_input)

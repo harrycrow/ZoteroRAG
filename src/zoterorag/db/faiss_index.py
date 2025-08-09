@@ -8,7 +8,6 @@ import pickle
 
 import faiss
 import numpy as np
-from sentence_transformers import SentenceTransformer
 
 from zoterorag.schemas.configs import RAGConfig
 
@@ -19,35 +18,73 @@ class FAISSIndex:
     def __init__(self, config: RAGConfig):
         self.config = config
         self.index_path = config.faiss_index_path
-        self.embedding_model = SentenceTransformer(config.embedding_model)
-        self.dimension = self.embedding_model.get_sentence_embedding_dimension()
+        self._embedding_model = None
+        self._dimension = None
+        self.index = None  # Lazily initialized
+        self.metadata: list[dict] = []
 
-        # Initialize or load existing index
-        self.index, self.metadata = self._load_or_create_index()
+        # Do not initialize the index or load models here to keep startup fast
 
-    def _load_or_create_index(self) -> tuple[faiss.Index, list[dict]]:
-        """
-        Load existing FAISS index or create a new one.
+    @property
+    def embedding_model(self):
+        """Lazy load the embedding model."""
+        if self._embedding_model is None:
+            # Local import to avoid heavy dependency import at module import time
+            from sentence_transformers import SentenceTransformer
+
+            logger.info("Loading sentence transformer model...")
+            self._embedding_model = SentenceTransformer(self.config.embedding_model)
+            logger.info("Sentence transformer model loaded successfully")
+        return self._embedding_model
+
+    @property
+    def dimension(self):
+        """Get the embedding dimension."""
+        if self._dimension is None:
+            self._dimension = self.embedding_model.get_sentence_embedding_dimension()
+        return self._dimension
+
+    def _try_load_existing_index(self) -> bool:
+        """Try to load an existing FAISS index from disk without loading the model.
+
+        Returns True if an existing index was loaded, False otherwise.
         """
         index_file = f"{self.index_path}.faiss"
         metadata_file = f"{self.index_path}.pkl"
 
         if os.path.exists(index_file) and os.path.exists(metadata_file):
             try:
-                # Load existing index
                 index = faiss.read_index(index_file)
                 with open(metadata_file, "rb") as f:
                     metadata = pickle.load(f)
-                logger.info(f"Loaded existing FAISS index with {index.ntotal} vectors")
-                return index, metadata
+                self.index = index
+                self.metadata = metadata
+                logger.info(
+                    f"Loaded existing FAISS index with {self.index.ntotal} vectors"
+                )
+                return True
             except Exception as e:
                 logger.warning(f"Failed to load existing index: {e}")
+        return False
 
-        # Create new index
-        index = faiss.IndexFlatIP(self.dimension)  # Inner product for cosine similarity
-        metadata = []
+    def _ensure_index_initialized(self) -> None:
+        """Ensure the FAISS index object is initialized.
+
+        This initializes a new empty index only when needed and only loads the
+        embedding model to compute the dimension if no index exists on disk.
+        """
+        if self.index is not None:
+            return
+
+        # Try to load an existing index without touching the model
+        if self._try_load_existing_index():
+            return
+
+        # Create a new empty index lazily (will load the model once)
+        dim = self.dimension
+        self.index = faiss.IndexFlatIP(dim)  # Inner product for cosine similarity
+        self.metadata = []
         logger.info("Created new FAISS index")
-        return index, metadata
 
     def add_documents(
         self,
@@ -67,6 +104,9 @@ class FAISSIndex:
         """
         if not chunks:
             return
+
+        # Ensure index is ready
+        self._ensure_index_initialized()
 
         # Convert embeddings to numpy array
         embeddings_array = np.array(embeddings, dtype=np.float32)
@@ -102,7 +142,10 @@ class FAISSIndex:
         Returns:
             List of dictionaries with chunk information and similarity scores
         """
-        if self.index.ntotal == 0:
+        # Ensure index is ready; if no index on disk, this will create an empty one lazily
+        self._ensure_index_initialized()
+
+        if self.index is None or self.index.ntotal == 0:
             return []
 
         # Encode query
@@ -133,6 +176,9 @@ class FAISSIndex:
         Save the FAISS index and metadata to disk.
         """
         try:
+            if self.index is None:
+                # Nothing to save yet
+                return
             # Save index
             index_file = f"{self.index_path}.faiss"
             faiss.write_index(self.index, index_file)
@@ -152,9 +198,21 @@ class FAISSIndex:
         """
         Get statistics about the FAISS index.
         """
+        # Try to load existing index if available; avoid model load if possible
+        if self.index is None:
+            self._try_load_existing_index()
+
+        if self.index is None:
+            return {
+                "total_vectors": 0,
+                "dimension": int(self._dimension or 0),
+                "total_documents": 0,
+                "total_chunks": 0,
+            }
+
         return {
             "total_vectors": self.index.ntotal,
-            "dimension": self.dimension,
+            "dimension": int(self.dimension),
             "total_documents": len(set(m["document_key"] for m in self.metadata)),
             "total_chunks": len(self.metadata),
         }
@@ -163,6 +221,8 @@ class FAISSIndex:
         """
         Clear the FAISS index and metadata.
         """
-        self.index = faiss.IndexFlatIP(self.dimension)
+        # Ensure dimension exists (loads model once if needed)
+        dim = self.dimension
+        self.index = faiss.IndexFlatIP(dim)
         self.metadata = []
         logger.info("Cleared FAISS index")
