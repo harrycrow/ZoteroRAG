@@ -1,11 +1,29 @@
 import logging
+import os
 
 import requests
 
+from zoterorag.utils.config import load_config
+import time
+
 logger = logging.getLogger(__name__)
 
-OLLAMA_HOST = "http://localhost:11434"
-DEFAULT_MODEL = "llama2:7b"
+# Read Ollama settings from config (fallbacks preserved)
+_config_path = os.getenv("CONFIG_PATH", "config/config.toml")
+try:
+    _cfg = load_config(_config_path)
+    _ollama_cfg = _cfg.get("ollama", None)
+except Exception:
+    _ollama_cfg = None
+
+OLLAMA_HOST = (
+    getattr(_ollama_cfg, "host", None) if _ollama_cfg else "http://localhost:11434"
+)
+DEFAULT_MODEL = getattr(_ollama_cfg, "model", None) if _ollama_cfg else "tinyllama"
+OLLAMA_TIMEOUT = getattr(_ollama_cfg, "timeout", None) if _ollama_cfg else 60
+OLLAMA_MAX_RETRIES = getattr(_ollama_cfg, "max_retries", None) if _ollama_cfg else 2
+if not DEFAULT_MODEL:
+    DEFAULT_MODEL = "tinyllama"
 
 
 def generate_prompt(question: str, context: str) -> str:
@@ -27,32 +45,39 @@ def generate_answer(
 
     payload = {"model": model, "prompt": prompt, "stream": stream}
 
-    try:
-        response = requests.post(f"{OLLAMA_HOST}/api/generate", json=payload, timeout=30)
-        response.raise_for_status()
+    for attempt in range(OLLAMA_MAX_RETRIES + 1):
+        try:
+            response = requests.post(
+                f"{OLLAMA_HOST}/api/generate",
+                json=payload,
+                timeout=OLLAMA_TIMEOUT,
+            )
+            response.raise_for_status()
 
-        if stream:
-            output = ""
-            for line in response.iter_lines(decode_unicode=True):
-                if line:
-                    part = line.removeprefix("data: ").strip()
-                    output += part
-            return output
+            if stream:
+                output = ""
+                for line in response.iter_lines(decode_unicode=True):
+                    if line:
+                        part = line.removeprefix("data: ").strip()
+                        output += part
+                return output
 
-        return response.json()["response"]
+            return response.json().get("response", "")
 
-    except requests.exceptions.ConnectionError:
-        logger.error(f"Failed to connect to Ollama at {OLLAMA_HOST}. Is Ollama running?")
-        return f"Извините, не удалось подключиться к AI модели. Убедитесь, что Ollama запущен на {OLLAMA_HOST}. Вопрос: {question}"
+        except requests.exceptions.Timeout:
+            logger.error("Ollama request timed out")
+        except requests.exceptions.ConnectionError:
+            logger.error(
+                f"Failed to connect to Ollama at {OLLAMA_HOST}. Is Ollama running?"
+            )
+        except requests.exceptions.RequestException as e:
+            logger.error(f"Error communicating with Ollama: {e}")
+            break
 
-    except requests.exceptions.Timeout:
-        logger.error("Ollama request timed out")
-        return f"Извините, запрос к AI модели превысил время ожидания. Вопрос: {question}"
+        # backoff before retry
+        if attempt < OLLAMA_MAX_RETRIES:
+            time.sleep(2 ** attempt)
 
-    except requests.exceptions.RequestException as e:
-        logger.error(f"Error communicating with Ollama: {e}")
-        return f"Извините, произошла ошибка при обращении к AI модели: {str(e)}. Вопрос: {question}"
-
-    except Exception as e:
-        logger.error(f"Unexpected error in generate_answer: {e}")
-        return f"Извините, произошла неожиданная ошибка: {str(e)}. Вопрос: {question}"
+    return (
+        "Извините, не удалось получить ответ от AI модели сейчас. Попробуйте чуть позже."
+    )

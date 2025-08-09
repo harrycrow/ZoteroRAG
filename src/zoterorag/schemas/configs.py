@@ -30,6 +30,8 @@ class MongoDBConfig(BaseModel):
 class OllamaConfig(BaseModel):
     host: str = "http://localhost:11434"
     model: str = "gemma:2b-it"
+    timeout: int = 60
+    max_retries: int = 2
 
 
 class AppConfig(BaseModel):

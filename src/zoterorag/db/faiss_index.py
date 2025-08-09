@@ -32,7 +32,10 @@ class FAISSIndex:
             # Local import to avoid heavy dependency import at module import time
             from sentence_transformers import SentenceTransformer
 
-            logger.info("Loading sentence transformer model...")
+            logger.info(
+                "Loading sentence transformer model... (%s)",
+                self.config.embedding_model,
+            )
             self._embedding_model = SentenceTransformer(self.config.embedding_model)
             logger.info("Sentence transformer model loaded successfully")
         return self._embedding_model

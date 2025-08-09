@@ -7,7 +7,7 @@ batch_size = 100
 chunk_size = 500
 chunk_overlap = 2
 faiss_index_path = "faiss_index"
-embedding_model = "all-MiniLM-L6-v2"
+embedding_model = "paraphrase-MiniLM-L3-v2"
 
 [mongodb]
 uri = "mongodb://localhost:27017"
@@ -16,7 +16,9 @@ collection_name = "documents"
 
 [ollama]
 host = "http://localhost:11434"
-model = "llama2:7b"
+model = "tinyllama"
+timeout = 60
+max_retries = 2
 
 [app]
 log_level = "INFO"

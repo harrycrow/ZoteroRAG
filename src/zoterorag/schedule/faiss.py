@@ -13,16 +13,24 @@ from zoterorag.schemas.configs import RAGConfig
 logger = logging.getLogger(__name__)
 
 _embedder = None
+_embedder_name = None
 
-def get_embedder():
-    """Lazily initialize and return the sentence-transformers model."""
-    global _embedder
-    if _embedder is None:
+def get_embedder(model_name: str | None = None):
+    """Lazily initialize and return the sentence-transformers model.
+
+    If a model name is provided and differs from the loaded one, reloads it.
+    """
+    global _embedder, _embedder_name
+    desired = model_name or "paraphrase-MiniLM-L3-v2"
+    if _embedder is None or _embedder_name != desired:
         from sentence_transformers import SentenceTransformer
 
-        logger.info("Loading sentence-transformers model for scheduler...")
-        _embedder = SentenceTransformer("all-MiniLM-L6-v2")
-        logger.info("Sentence-transformers model loaded")
+        logger.info(
+            "Loading sentence-transformers model for scheduler... (%s)", desired
+        )
+        _embedder = SentenceTransformer(desired)
+        _embedder_name = desired
+        logger.info("Sentence-transformers model loaded: %s", desired)
     return _embedder
 
 
@@ -91,7 +99,11 @@ def process_documents_to_faiss(config: RAGConfig, mongo_client: MongoClient) -> 
                 continue
 
             # Generate embeddings (lazy model load on first use)
-            embeddings = get_embedder().encode(chunks, convert_to_numpy=True).tolist()
+            embeddings = (
+                get_embedder(config.embedding_model)
+                .encode(chunks, convert_to_numpy=True)
+                .tolist()
+            )
 
             # Prepare metadata
             document_keys = [document.key] * len(chunks)
