@@ -1,4 +1,4 @@
-# ZoteroRAG
+# ZoteroRAG: AI-Powered Research Assistant
 
 A Retrieval-Augmented Generation (RAG) system for Zotero documents. This system allows you to ask questions about your Zotero library and get intelligent answers based on the content of your documents.
 
